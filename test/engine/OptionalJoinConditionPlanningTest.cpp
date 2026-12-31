@@ -157,6 +157,23 @@ TEST(OptionalJoinConditionPlanning, filterStaysInGroup) {
       "{ ?x <r> ?z } } }");
 }
 
+// Test that the condition of an OPTIONAL is not lost if another FILTER is only
+// applied at the end of the group, here because `?w` might be UNDEF.
+TEST(OptionalJoinConditionPlanning, conditionIsKeptByOtherFilters) {
+  auto scan = h::IndexScanFromStrings;
+  h::expect("SELECT * { ?x <p> ?y OPTIONAL { ?x <q> ?z OPTIONAL { ?x <r> ?w } "
+            "FILTER(?y < ?z) FILTER(?w > 3) } }",
+            h::QetWithWarnings(
+                {std::string{conditionMessage}},
+                h::OptionalJoin(
+                    scan("?x", "<p>", "?y"),
+                    h::Filter("?y < ?z",
+                              h::Filter("?w > 3",
+                                        h::OptionalJoin(
+                                            scan("?x", "<q>", "?z"),
+                                            scan("?x", "<r>", "?w")))))));
+}
+
 // Test that a FILTER of the condition is applied to the group of the OPTIONAL
 // with a warning, as long as the `OptionalJoin` can't evaluate it.
 TEST(OptionalJoinConditionPlanning, conditionIsAppliedToGroupWithWarning) {
