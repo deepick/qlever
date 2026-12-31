@@ -12,8 +12,8 @@ This fork carries fixes that deepick needs before an upstream release has them.
 
 | Patch | Branch for upstream | Upstream |
 |---|---|---|
-| Apply a FILTER before the next OPTIONAL if its variables are final | `filter-after-optional` | not submitted yet |
-| Do not lose the condition of an OPTIONAL when another FILTER is applied | `keep-optional-condition` | not submitted yet |
+| Apply a FILTER before the next OPTIONAL if its variables are final | `filter-after-optional` | ad-freiburg/qlever#4262 |
+| Do not lose the condition of an OPTIONAL when another FILTER is applied | `keep-optional-condition` | ad-freiburg/qlever#4261 |
 
 ## Adding a fix
 
