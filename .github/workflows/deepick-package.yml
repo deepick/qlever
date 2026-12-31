@@ -1,0 +1,93 @@
+name: deepick package
+
+# Builds the Debian package of the branch `deepick`, see DEEPICK.md. A tag
+# `deepick-<QLever version>-<n>` publishes it as a release of this fork.
+on:
+  push:
+    branches: [deepick]
+    tags: ["deepick-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deepick-package-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEPS: >-
+    build-essential cmake libicu-dev tzdata pkg-config uuid-runtime uuid-dev git libjemalloc-dev ninja-build
+    libzstd-dev libssl-dev mold ccache libboost-dev libboost-program-options-dev libboost-iostreams-dev
+    libboost-url-dev libboost-container-dev ca-certificates file dpkg-dev
+  FLAGS: >-
+    -DCMAKE_BUILD_TYPE=Release -DLOGLEVEL=INFO -D_NO_TIMING_TESTS=ON -DCOMPILER_SUPPORTS_MARCH_NATIVE=FALSE
+    -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=mold -DCMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE=PRE_TEST -GNinja
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 300
+    steps:
+      - run: apt-get update && apt-get install -y $DEPS
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Version
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          base=$(git describe --tags --abbrev=0 --match 'v[0-9]*')
+          case "$GITHUB_REF" in
+            refs/tags/deepick-*) n=${GITHUB_REF##*-} ;;
+            *) n="0.$(git rev-list --count "$base"..HEAD)" ;;
+          esac
+          echo "VERSION=${base#v}-1+deepick$n~trixie~deb13" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          cmake -S . -B build $FLAGS
+          cmake --build build --target qlever-index qlever-server qlever-upgrade-index
+      - name: Package
+        run: |
+          (cd build && cpack -G DEB -D CPACK_PACKAGE_VERSION="$VERSION")
+          deb=$(ls build/packages/*.deb)
+          dpkg-deb -f "$deb" Package Version Depends
+          test "$(dpkg-deb -f "$deb" Version)" = "$VERSION"
+          apt-get install -y "./$deb"
+          qlever-server --help > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qlever-bin
+          path: build/packages/*.deb
+          if-no-files-found: error
+
+  test:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 350
+    steps:
+      - run: apt-get update && apt-get install -y $DEPS
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: cmake -S . -B build $FLAGS && cmake --build build
+      - run: ctest --test-dir build -j4 --output-on-failure
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/deepick-')
+    needs: [package, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: qlever-bin
+          path: dist
+      - run: |
+          (cd dist && sha256sum *.deb | tee SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* -R "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "QLever with the patches of the branch deepick, see DEEPICK.md."
+        env:
+          GH_TOKEN: ${{ github.token }}
